@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Exchange rates are requested from a second source when the Frankfurter request fails at startup, before falling back to the built-in approximate rates.
+
 ## [0.14.4] - 2026-11-05
 
 ### Added

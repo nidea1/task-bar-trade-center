@@ -40,6 +40,27 @@ func TestExchangeRatesUseOneV2RequestForAllCurrencies(t *testing.T) {
 	}
 }
 
+func TestExchangeRatesUseBackupSourceWhenFrankfurterFails(t *testing.T) {
+	withExchangeRateCache(t, map[string]float64{"RUB": 85})
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	requested := make([]string, 0, 2)
+	http.DefaultTransport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		requested = append(requested, request.URL.String())
+		if request.URL.String() == frankfurterRatesURL {
+			return nil, fmt.Errorf("offline")
+		}
+		return testHTTPResponse(200, `{"result":"success","base_code":"USD","rates":{"USD":1,"EUR":0.95,"GBP":0}}`), nil
+	})
+	fetchExchangeRatesFromAPI()
+	if len(requested) != 2 || requested[1] != backupRatesURL {
+		t.Fatalf("unexpected requests: %v", requested)
+	}
+	assertFloatEqual(t, getExchangeRate("EUR"), 0.95)
+	assertFloatEqual(t, getExchangeRate("GBP"), fallbackExchangeRates["GBP"])
+	assertFloatEqual(t, getExchangeRate("RUB"), 85)
+}
+
 func TestExchangeRateFailuresKeepCacheAndOfflineFallbacks(t *testing.T) {
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })

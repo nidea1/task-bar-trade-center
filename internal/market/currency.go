@@ -344,37 +344,85 @@ func setExchangeRate(currencyCode string, rate float64) {
 	exchangeRateMu.Unlock()
 }
 
+const (
+	frankfurterRatesURL = "https://api.frankfurter.dev/v2/rates?base=USD"
+	// Tried only when Frankfurter fails. It covers the ECB currencies, so VND, CLP and RUB
+	// keep their previous or built-in rate.
+	backupRatesURL = "https://allratestoday.com/api/open/latest/USD"
+)
+
 func fetchExchangeRatesFromAPI() {
 	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get("https://api.frankfurter.dev/v2/rates?base=USD")
+
+	source := "Frankfurter"
+	updated, err := fetchFrankfurterRates(client)
 	if err != nil {
 		fmt.Printf("[CURRENCY] Failed to fetch exchange rates from Frankfurter: %v\n", err)
-		return
+		source = "backup source"
+		if updated, err = fetchBackupRates(client); err != nil {
+			fmt.Printf("[CURRENCY] Failed to fetch exchange rates from backup source: %v\n", err)
+			return
+		}
 	}
-	defer resp.Body.Close()
+	fmt.Printf("[CURRENCY] Successfully updated %d exchange rates from %s\n", updated, source)
+}
 
-	if resp.StatusCode != http.StatusOK {
-		fmt.Printf("[CURRENCY] Frankfurter API returned status %s\n", resp.Status)
-		return
-	}
-
+func fetchFrankfurterRates(client *http.Client) (int, error) {
 	var data []struct {
 		Base  string  `json:"base"`
 		Quote string  `json:"quote"`
 		Rate  float64 `json:"rate"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-		fmt.Printf("[CURRENCY] Failed to decode exchange rates: %v\n", err)
-		return
+	if err := getExchangeRateJSON(client, frankfurterRatesURL, &data); err != nil {
+		return 0, err
 	}
-
-	updated := 0
+	rates := make(map[string]float64, len(data))
 	for _, row := range data {
-		if row.Base != "USD" || row.Quote == "" || row.Rate <= 0 || math.IsNaN(row.Rate) || math.IsInf(row.Rate, 0) {
+		if row.Base == "USD" {
+			rates[row.Quote] = row.Rate
+		}
+	}
+	return storeExchangeRates(rates)
+}
+
+func fetchBackupRates(client *http.Client) (int, error) {
+	var data struct {
+		Base  string             `json:"base_code"`
+		Rates map[string]float64 `json:"rates"`
+	}
+	if err := getExchangeRateJSON(client, backupRatesURL, &data); err != nil {
+		return 0, err
+	}
+	if data.Base != "USD" {
+		return 0, fmt.Errorf("unexpected base currency %q", data.Base)
+	}
+	return storeExchangeRates(data.Rates)
+}
+
+func getExchangeRateJSON(client *http.Client, url string, target any) error {
+	resp, err := client.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unexpected status %s", resp.Status)
+	}
+	return json.NewDecoder(resp.Body).Decode(target)
+}
+
+func storeExchangeRates(rates map[string]float64) (int, error) {
+	updated := 0
+	for code, rate := range rates {
+		if code == "" || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
 			continue
 		}
-		setExchangeRate(row.Quote, row.Rate)
+		setExchangeRate(code, rate)
 		updated++
 	}
-	fmt.Printf("[CURRENCY] Successfully updated %d exchange rates from Frankfurter\n", updated)
+	if updated == 0 {
+		return 0, fmt.Errorf("no usable exchange rates in response")
+	}
+	return updated, nil
 }

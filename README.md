@@ -51,7 +51,7 @@ The application operates on a hybrid architecture designed for minimal system im
 - **⚙️ Tray Shell Companion:**
   - Compact menu to change languages, currency/country pairings, refresh or clear price cache, and check for updates.
   - Includes **RUB — Russia** (Steam currency 5, country RU). Russian number formatting applies to all currencies in the dashboard, HUD, and notifications, for example `1 250,00 ₽`.
-  - All 17 currencies share the same conversion and price analysis pipeline. Exchange rates load in one [Frankfurter v2](https://frankfurter.dev/) request on startup, with approximate offline fallback rates. Suggested prices retain the shared historical-price cap and minimum-fee calculation.
+  - All 17 currencies share the same conversion and price analysis pipeline. Exchange rates load in one [Frankfurter v2](https://frankfurter.dev/) request on startup, with a second source (allratestoday.com) if that fails and approximate offline fallback rates after that. Suggested prices retain the shared historical-price cap and minimum-fee calculation.
 
 ---
 
